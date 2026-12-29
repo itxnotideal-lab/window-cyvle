@@ -1,0 +1,54 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Draw the app icon
+        shell: python
+        run: |
+          import subprocess, sys
+          subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'pillow'])
+          from PIL import Image, ImageDraw
+          S = 1024
+          k = S / 64.0
+          img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+          d = ImageDraw.Draw(img)
+          d.rounded_rectangle([0, 0, S - 1, S - 1], radius=int(14 * k), fill=(17, 24, 39, 255))
+          cols = [(251, 191, 36, 255), (96, 165, 250, 255), (52, 211, 153, 255)]
+          for i, c in enumerate(cols):
+              o = (10 + i * 8) * k
+              d.rounded_rectangle([o, o, o + 30*k, o + 24*k], radius=int(4*k), fill=c, outline=(17, 24, 39, 255), width=int(1.5*k))
+          big = img.resize((256, 256), Image.LANCZOS)
+          big.save('app.ico', format='ICO', sizes=[(s, s) for s in [16, 24, 32, 48, 64, 128, 256]])
+          open('app.rc', 'w').write('1 ICON "app.ico"\n')
+      - name: Compile shaders
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter fxc.exe | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1 -ExpandProperty FullName
+          & $fxc /nologo /T vs_4_0 /E vs_main /Fo vs.cso shaders.hlsl
+          & $fxc /nologo /T ps_4_0 /E ps_main /Fo ps.cso shaders.hlsl
+      - name: Turn the shaders into C++
+        shell: python
+        run: |
+          with open('shader_data.cpp', 'w') as f:
+              for name, cso in (('vs', 'vs.cso'), ('ps', 'ps.cso')):
+                  data = open(cso, 'rb').read()
+                  f.write('extern const unsigned char g_%sBytes[] = {%s};\n' % (name, ','.join(str(b) for b in data)))
+                  f.write('extern const unsigned int g_%sLen = %d;\n' % (name, len(data)))
+      - name: Compile resources
+        shell: cmd
+        run: |
+          rc /nologo app.rc
+      - name: Compile
+        shell: cmd
+        run: |
+          cl /nologo /O2 /EHsc /std:c++17 /utf-8 /W1 main.cpp shader_data.cpp app.res /Fe:WindowCycle.exe /link /SUBSYSTEM:WINDOWS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WindowCycle
+          path: WindowCycle.exe
