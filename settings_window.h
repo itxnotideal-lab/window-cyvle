@@ -1,4 +1,5 @@
-// settings_window.h: a plain Win32 window that hosts WebView2 and shows settings.html.
+// settings_window.h: a plain Win32 window that hosts WebView2 and shows the settings page.
+// The page (settings.html) is built into the exe by build.yml, so there is no separate file.
 // It is included by main.cpp after ExeDir, IniPath, ReadStr, g_main and WM_RELOAD exist.
 #pragma once
 #include <windows.h>
@@ -11,6 +12,10 @@
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
+
+// The page text, made from settings.html by the build (settings_data.cpp).
+extern const unsigned char g_htmlBytes[];
+extern const unsigned int g_htmlLen;
 
 static HWND g_setWnd = nullptr;
 static ComPtr<ICoreWebView2Controller> g_wvController;
@@ -126,7 +131,13 @@ static std::wstring BuildLoadScript() {
     return s;
 }
 
-static std::wstring HtmlPath() { return ExeDir() + L"settings.html"; }
+// The page text as a wide string, for NavigateToString.
+static std::wstring HtmlText() {
+    int n = MultiByteToWideChar(CP_UTF8, 0, (const char*)g_htmlBytes, (int)g_htmlLen, nullptr, 0);
+    std::wstring html(n > 0 ? n : 0, L'\0');
+    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, (const char*)g_htmlBytes, (int)g_htmlLen, &html[0], n);
+    return html;
+}
 
 static void DarkTitleBar(HWND hwnd) {
     BOOL dark = TRUE;
@@ -260,9 +271,7 @@ static void OpenSettingsWindow(HINSTANCE inst) {
                                         sender->ExecuteScript(BuildLoadScript().c_str(), nullptr);
                                         return S_OK;
                                     }).Get(), nullptr);
-                            std::wstring url = HtmlPath();
-                            for (auto& ch : url) if (ch == L'\\') ch = L'/';
-                            g_wv->Navigate((L"file:///" + url).c_str());
+                            g_wv->NavigateToString(HtmlText().c_str());
                             return S_OK;
                         }).Get());
                 return S_OK;
