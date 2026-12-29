@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Window Cycle Settings</title>
+<style>
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; }
+  body { font-family:"Segoe UI",Arial,sans-serif; background:#1f1f1f; color:#eee; display:flex; user-select:none; }
+  .side { width:210px; background:#191919; padding:14px 8px; flex-shrink:0; }
+  .side .brand { font-size:13px; color:#aaa; padding:6px 12px 14px; }
+  .side .item { padding:10px 12px; border-radius:6px; margin-bottom:4px; cursor:pointer; color:#ccc; border-left:3px solid transparent; }
+  .side .item:hover { background:#242424; }
+  .side .item.sel { background:#2d2d2d; color:#fff; border-left-color:#e8735a; }
+  .main { flex:1; display:flex; flex-direction:column; background:#262626; min-width:0; }
+  .content { flex:1; overflow:auto; padding:22px 28px; }
+  h2 { margin:0 0 16px; font-weight:600; }
+  .row { background:#2f2f2f; border-radius:8px; padding:12px 16px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:16px; }
+  .row .t { font-size:14px; } .row .d { font-size:12px; color:#999; margin-top:2px; }
+  .tog { width:44px; height:22px; border-radius:11px; background:#555; position:relative; cursor:pointer; flex-shrink:0; }
+  .tog.on { background:#e8735a; }
+  .tog::after { content:''; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#111; transition:.15s; }
+  .tog.on::after { left:25px; }
+  select, input[type=number], input[type=text] { background:#1b1b1b; color:#eee; border:1px solid #555; border-radius:6px; padding:6px 8px; width:230px; font-family:inherit; }
+  select:focus, input:focus { outline:none; border-color:#e8735a; }
+  input.key { text-align:center; cursor:pointer; font-weight:600; }
+  input.key.rec { border-color:#e8735a; color:#e8735a; }
+  .bar { padding:12px 28px; border-top:1px solid #383838; display:flex; justify-content:space-between; align-items:center; background:#222; }
+  .msg { font-size:13px; color:#8bd18b; opacity:0; transition:opacity .3s; }
+  .msg.err { color:#e8735a; }
+  .btns { display:flex; gap:10px; }
+  .btn { padding:8px 24px; border-radius:6px; border:1px solid #555; background:#2f2f2f; color:#eee; cursor:pointer; font-family:inherit; }
+  .btn:hover { background:#383838; }
+  .btn.pri { background:#e8735a; border-color:#e8735a; color:#000; font-weight:600; }
+  .btn.pri:hover { background:#f08a73; }
+  .page { display:none; } .page.show { display:block; }
+</style>
+</head>
+<body>
+<div class="side" id="side"><div class="brand">Window Cycle</div></div>
+<div class="main">
+  <div class="content" id="content"></div>
+  <div class="bar">
+    <div class="msg" id="msg">Applied</div>
+    <div class="btns"><button class="btn" id="reset">Reset to defaults</button><button class="btn pri" id="apply">Apply</button></div>
+  </div>
+</div>
+
+<script>
+const STYLES = [
+  ['flow','Flow (a stream leaves the pointer, then widens)'],
+  ['narrow','Narrow Flow (a thinner, slower stream)'],
+  ['hole','Black Hole (the window spirals out of the pointer)'],
+  ['box','Expand Box (the window grows flat)'],
+  ['corners','Corners (the corners leave one after another)'],
+  ['curtain','Curtain (opens from left to right)']
+];
+const EASINGS = [['smooth','Smooth'],['spring','Springy, a small overshoot'],['liquid','Liquid, slow then quick then soft']];
+
+// Each setting: k key, l label, t type (bool/int/text/select/key), d default, h hint, o options, ifOn (show only when that bool is on)
+const PAGES = [
+ { name:'Shortcuts', items:[
+  {k:'hotkey', l:'Send the front window back', h:'Click the box, then press the keys. Use Ctrl, Alt, Shift or Win with a key.', t:'key', d:'Alt+1'},
+  {k:'hotkeyBack', l:'Bring the last sent window forward', h:'Click the box, then press the keys. Escape cancels.', t:'key', d:'Alt+2'}
+ ]},
+ { name:'Animation', items:[
+  {k:'animate', l:'Play the animation', h:'Off: the windows just swap', t:'bool', d:true},
+  {k:'style', l:'Animation style', t:'select', d:'flow', o:STYLES},
+  {k:'easing', l:'Easing', t:'select', d:'smooth', o:EASINGS},
+  {k:'duration', l:'Length (milliseconds)', h:'A bigger number is slower. From 80 to 2000.', t:'int', d:450},
+  {k:'separateBack', l:'Use another style for bringing a window forward', h:'Off: both shortcuts use the style above', t:'bool', d:false},
+  {k:'styleBack', l:'Forward style', t:'select', d:'flow', o:STYLES, ifOn:'separateBack'},
+  {k:'easingBack', l:'Forward easing', t:'select', d:'smooth', o:EASINGS, ifOn:'separateBack'},
+  {k:'durationBack', l:'Forward length (milliseconds)', t:'int', d:450, ifOn:'separateBack'}
+ ]},
+ { name:'Pointer', items:[
+  {k:'followMouse', l:'The animation follows the mouse', h:'Off: it stays where the pointer was at the key press', t:'bool', d:true},
+  {k:'cursorBox', l:'Size of the pointer box (px)', h:'The window shrinks into this box. From 2 to 80.', t:'int', d:12}
+ ]},
+ { name:'Apps', items:[
+  {k:'skipApps', l:'Apps that are left out', h:'Exe names separated by commas, for example notepad.exe, code.exe', t:'text', d:''}
+ ]}
+];
+
+const VALUES = {};
+PAGES.forEach(p => p.items.forEach(i => { VALUES[i.k] = i.d; }));
+window.curPage = 0;
+
+const MODS = ['Control','Alt','Shift','Meta'];
+function keyName(e) {
+  const c = e.code;
+  if (/^Key[A-Z]$/.test(c)) return c.slice(3);
+  if (/^Digit[0-9]$/.test(c)) return c.slice(5);
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(c)) return c;
+  const map = {Space:'Space',Tab:'Tab',Enter:'Enter',Backspace:'Backspace',Delete:'Delete',Insert:'Insert',
+    Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown',ArrowLeft:'Left',ArrowRight:'Right',
+    ArrowUp:'Up',ArrowDown:'Down'};
+  return map[c] || '';
+}
+
+function makeKeyBox(i) {
+  const ctl = document.createElement('input');
+  ctl.type = 'text'; ctl.readOnly = true; ctl.className = 'key'; ctl.value = VALUES[i.k];
+  ctl.onfocus = () => { ctl.classList.add('rec'); ctl.value = 'Press the keys...'; };
+  ctl.onblur = () => { ctl.classList.remove('rec'); ctl.value = VALUES[i.k]; };
+  ctl.onkeydown = e => {
+    e.preventDefault();
+    if (e.key === 'Escape') { ctl.blur(); return; }
+    if (MODS.includes(e.key)) return;
+    const name = keyName(e);
+    if (!name) { flash('That key cannot be used', true); return; }
+    const parts = [];
+    if (e.ctrlKey) parts.push('Ctrl');
+    if (e.altKey) parts.push('Alt');
+    if (e.shiftKey) parts.push('Shift');
+    if (e.metaKey) parts.push('Win');
+    if (!parts.length) { flash('Add Ctrl, Alt, Shift or Win', true); return; }
+    parts.push(name);
+    VALUES[i.k] = parts.join('+');
+    ctl.blur();
+  };
+  return ctl;
+}
+
+function build() {
+  const side = document.getElementById('side');
+  const content = document.getElementById('content');
+  const scrollTop = content.scrollTop;
+  side.querySelectorAll('.item').forEach(e => e.remove());
+  content.innerHTML = '';
+  PAGES.forEach((p, idx) => {
+    const nav = document.createElement('div');
+    nav.className = 'item' + (idx === window.curPage ? ' sel' : '');
+    nav.textContent = p.name;
+    nav.onclick = () => { window.curPage = idx; build(); };
+    side.appendChild(nav);
+    const page = document.createElement('div');
+    page.className = 'page' + (idx === window.curPage ? ' show' : '');
+    page.innerHTML = '<h2>' + p.name + '</h2>';
+    p.items.forEach(i => {
+      if (i.ifOn && !VALUES[i.ifOn]) return;
+      const row = document.createElement('div');
+      row.className = 'row';
+      const left = document.createElement('div');
+      left.innerHTML = '<div class="t">' + i.l + '</div>' + (i.h ? '<div class="d">' + i.h + '</div>' : '');
+      row.appendChild(left);
+      let ctl;
+      if (i.t === 'bool') {
+        ctl = document.createElement('div');
+        ctl.className = 'tog' + (VALUES[i.k] ? ' on' : '');
+        ctl.onclick = () => { VALUES[i.k] = !VALUES[i.k]; build(); };
+      } else if (i.t === 'select') {
+        ctl = document.createElement('select');
+        i.o.forEach(o => { const op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; ctl.appendChild(op); });
+        ctl.value = VALUES[i.k];
+        ctl.onchange = () => { VALUES[i.k] = ctl.value; };
+      } else if (i.t === 'int') {
+        ctl = document.createElement('input'); ctl.type = 'number'; ctl.value = VALUES[i.k];
+        ctl.oninput = () => { VALUES[i.k] = ctl.value === '' ? 0 : parseInt(ctl.value, 10); };
+      } else if (i.t === 'key') {
+        ctl = makeKeyBox(i);
+      } else {
+        ctl = document.createElement('input'); ctl.type = 'text'; ctl.value = VALUES[i.k];
+        ctl.oninput = () => { VALUES[i.k] = ctl.value; };
+      }
+      row.appendChild(ctl);
+      page.appendChild(row);
+    });
+    content.appendChild(page);
+  });
+  content.scrollTop = scrollTop;
+}
+
+function flash(text, err) {
+  const m = document.getElementById('msg');
+  m.textContent = text; m.className = 'msg' + (err ? ' err' : ''); m.style.opacity = 1;
+  clearTimeout(window._t); window._t = setTimeout(() => m.style.opacity = 0, 2200);
+}
+
+// The app calls this once to fill the page with the saved values.
+window.loadSettings = function (obj) {
+  Object.keys(obj).forEach(k => { if (k in VALUES) VALUES[k] = obj[k]; });
+  build();
+};
+
+document.getElementById('apply').onclick = () => {
+  if (VALUES.hotkey.toLowerCase() === VALUES.hotkeyBack.toLowerCase()) {
+    flash('The two shortcuts must be different', true);
+    return;
+  }
+  VALUES.duration = Math.min(2000, Math.max(80, VALUES.duration || 450));
+  VALUES.durationBack = Math.min(2000, Math.max(80, VALUES.durationBack || 450));
+  VALUES.cursorBox = Math.min(80, Math.max(2, VALUES.cursorBox || 12));
+  const out = {};
+  Object.keys(VALUES).forEach(k => out[k] = VALUES[k]);
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.postMessage(JSON.stringify({cmd:'apply', values:out}));
+  } else {
+    console.log(out);
+  }
+  build();
+  flash('Applied. The shortcuts work again when you close this window');
+};
+
+document.getElementById('reset').onclick = () => {
+  PAGES.forEach(p => p.items.forEach(i => { VALUES[i.k] = i.d; }));
+  build();
+  flash('Defaults restored, press Apply to use them');
+};
+
+build();
+</script>
+</body>
+</html>
