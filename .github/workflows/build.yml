@@ -8,6 +8,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
+      - name: Get the WebView2 SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2" -OutFile wv2.zip
+          Expand-Archive wv2.zip -DestinationPath wv2
+          Get-ChildItem wv2\build\native -Recurse -Filter "WebView2LoaderStatic.lib" | Select-Object -ExpandProperty FullName
       - name: Draw the app icon
         shell: python
         run: |
@@ -47,8 +53,14 @@ jobs:
       - name: Compile
         shell: cmd
         run: |
-          cl /nologo /O2 /EHsc /std:c++17 /utf-8 /W1 main.cpp shader_data.cpp app.res /Fe:WindowCycle.exe /link /SUBSYSTEM:WINDOWS
+          cl /nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W1 /I wv2\build\native\include main.cpp shader_data.cpp app.res /Fe:WindowCycle.exe /link /SUBSYSTEM:WINDOWS /LIBPATH:wv2\build\native\x64
+      - name: Put the files together
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item WindowCycle.exe dist\
+          Copy-Item settings.html dist\
       - uses: actions/upload-artifact@v4
         with:
           name: WindowCycle
-          path: WindowCycle.exe
+          path: dist/*
