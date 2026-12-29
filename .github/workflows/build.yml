@@ -46,6 +46,13 @@ jobs:
                   data = open(cso, 'rb').read()
                   f.write('extern const unsigned char g_%sBytes[] = {%s};\n' % (name, ','.join(str(b) for b in data)))
                   f.write('extern const unsigned int g_%sLen = %d;\n' % (name, len(data)))
+      - name: Turn settings.html into C++
+        shell: python
+        run: |
+          data = open('settings.html', 'rb').read()
+          with open('settings_data.cpp', 'w') as f:
+              f.write('extern const unsigned char g_htmlBytes[] = {%s,0};\n' % ','.join(str(b) for b in data))
+              f.write('extern const unsigned int g_htmlLen = %d;\n' % len(data))
       - name: Compile resources
         shell: cmd
         run: |
@@ -53,14 +60,8 @@ jobs:
       - name: Compile
         shell: cmd
         run: |
-          cl /nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W1 /I wv2\build\native\include main.cpp shader_data.cpp app.res /Fe:WindowCycle.exe /link /SUBSYSTEM:WINDOWS /LIBPATH:wv2\build\native\x64
-      - name: Put the files together
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item WindowCycle.exe dist\
-          Copy-Item settings.html dist\
+          cl /nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W1 /I wv2\build\native\include main.cpp shader_data.cpp settings_data.cpp app.res /Fe:WindowCycle.exe /link /SUBSYSTEM:WINDOWS /LIBPATH:wv2\build\native\x64
       - uses: actions/upload-artifact@v4
         with:
           name: WindowCycle
-          path: dist/*
+          path: WindowCycle.exe
