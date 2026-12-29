@@ -285,6 +285,7 @@ static void Activate(HWND w) {
     DWORD ct = GetCurrentThreadId();
     DWORD ft = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
     if (ft && ft != ct) AttachThreadInput(ct, ft, TRUE);
+    SetWindowPos(w, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     BringWindowToTop(w);
     SetForegroundWindow(w);
     if (ft && ft != ct) AttachThreadInput(ct, ft, FALSE);
@@ -349,6 +350,16 @@ static void Cycle() {
     GetMonitorInfoW(g_mon, &mi);
     g_list.clear();
     EnumWindows(EnumProc, 0);          // top of the stack comes first
+    {
+        // the window that has focus counts as the front one
+        HWND fg = GetAncestor(GetForegroundWindow(), GA_ROOT);
+        auto it = std::find(g_list.begin(), g_list.end(), fg);
+        if (it != g_list.end() && it != g_list.begin()) {
+            HWND f = *it;
+            g_list.erase(it);
+            g_list.insert(g_list.begin(), f);
+        }
+    }
     if (g_list.size() >= 2) {
         HWND front = g_list[0], next = g_list[1];
         RECT frame = FrameOf(front);
